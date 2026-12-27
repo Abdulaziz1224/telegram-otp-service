@@ -118,7 +118,8 @@ If the number was verified before, the code is already on its way and there is n
 }
 ```
 
-A new code for the same number can be sent once a minute (`429` before that).
+A known number gets at most one code a minute and 5 an hour (`429` above that). Anyone who can call this API can use up
+that limit for a number, so keep the API behind your own server.
 
 ### 2. Check the Code
 

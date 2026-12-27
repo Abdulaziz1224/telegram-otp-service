@@ -6,7 +6,7 @@ import { Telegram } from "telegraf";
 
 process.env.TELEGRAM_BOT_TOKEN = "1:test";
 import app, { setBotSendMessage, setBotUsername } from "../src/api";
-import { CODE_TTL_MS, MAX_ATTEMPTS } from "../src/otp";
+import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_CODES_PER_HOUR } from "../src/otp";
 import { prisma } from "../src/store";
 import { bot, initBot } from "../src/telegram";
 
@@ -152,6 +152,35 @@ test("a second code within a minute is refused", async () => {
   assert.equal((await call("", { phoneNumber: PHONE })).status, 200);
   assert.equal((await call("", { phoneNumber: PHONE })).status, 429);
   assert.equal(sent.length, 1);
+});
+
+test("parallel requests for one number send one code", async () => {
+  await know();
+  const answers = await Promise.all(
+    Array.from({ length: 10 }, () => call("", { phoneNumber: PHONE })),
+  );
+  assert.equal(answers.filter((r) => r.status === 200).length, 1);
+  assert.equal(answers.filter((r) => r.status === 429).length, 9);
+  assert.equal(sent.length, 1);
+});
+
+test("a number gets a limited number of codes an hour", async () => {
+  await know();
+  const minutesPass = async (minutes: number) => {
+    for (const { token, codeSentAt } of await prisma.oTPRequest.findMany()) {
+      await prisma.oTPRequest.update({
+        where: { token },
+        data: { codeSentAt: new Date(codeSentAt!.getTime() - minutes * 60 * 1000) },
+      });
+    }
+  };
+  for (let i = 0; i < MAX_CODES_PER_HOUR; i++) {
+    assert.equal((await call("", { phoneNumber: PHONE })).status, 200);
+    await minutesPass(2);
+  }
+  assert.equal((await call("", { phoneNumber: PHONE })).status, 429);
+  await minutesPass(60);
+  assert.equal((await call("", { phoneNumber: PHONE })).status, 200);
 });
 
 test("bad input is refused", async () => {

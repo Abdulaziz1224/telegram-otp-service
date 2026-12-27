@@ -1,7 +1,7 @@
 import express from "express";
 import cors from "cors";
 import crypto from "crypto";
-import { checkCode, CodeCheck, newCode, RESEND_AFTER_MS } from "./otp";
+import { checkCode, CodeCheck, issueCode } from "./otp";
 import { prisma } from "./store";
 
 const app = express();
@@ -46,29 +46,16 @@ app.post("/api/requests", async (req, res) => {
 
     if (knownUser && botSendMessageFn) {
       // Generate OTP immediately and send directly via Telegram
-      const recent = await prisma.oTPRequest.findFirst({
-        where: {
-          requestedPhoneNumber: phoneNumber,
-          codeSentAt: { gt: new Date(Date.now() - RESEND_AFTER_MS) },
-        },
-      });
-      if (recent) {
-        return res
-          .status(429)
-          .json({ error: "A code was sent less than a minute ago." });
+      const otpCode = await issueCode(
+        token,
+        phoneNumber,
+        knownUser.telegramUserId,
+      );
+      if (!otpCode) {
+        return res.status(429).json({
+          error: "Too many codes for this number. Try again later.",
+        });
       }
-
-      const otpCode = newCode();
-
-      await prisma.oTPRequest.create({
-        data: {
-          token,
-          requestedPhoneNumber: phoneNumber,
-          otpCode,
-          codeSentAt: new Date(),
-          telegramUserId: knownUser.telegramUserId,
-        },
-      });
 
       await botSendMessageFn(
         Number(knownUser.telegramUserId),
