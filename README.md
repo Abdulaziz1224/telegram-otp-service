@@ -20,8 +20,10 @@ sequenceDiagram
     TG->>User: request contact
     User->>TG: share contact
     TG->>API: verify number matches
-    App->>API: GET /api/requests/:token
-    API-->>App: { verified: true, telegramUserId }
+    TG->>User: one-time code
+    User->>App: type the code
+    App->>API: POST /api/requests/:token/verify { code }
+    API-->>App: { verified: true }
 ```
 
 1. A third-party service sends a request to this API with the user's phone number.
@@ -29,7 +31,11 @@ sequenceDiagram
 3. The user clicks the link, opens Telegram, and clicks "Start".
 4. The bot prompts the user to share their contact information.
 5. Once the user shares their contact, the bot verifies that the shared phone number matches the requested phone number.
-6. The third-party service can poll or check the status of the verification using the token.
+6. The bot sends the user a 5-digit code. The user types it into the third-party service.
+7. The third-party service sends the code to this API. Only the right code makes the request `verified`.
+
+A phone number that was verified before gets the code in Telegram straight away, without steps 2–5.
+The API never returns the code. A code works once, for 5 minutes, with at most 5 attempts.
 
 ## Prerequisites
 
@@ -61,7 +67,7 @@ sequenceDiagram
 
 4. Initialize your database by pushing the Prisma schema:
    ```bash
-   npx prisma db push
+   npx prisma migrate deploy
    ```
 
 ## Running the Service
@@ -102,7 +108,36 @@ npm start
 }
 ```
 
-### 2. Check Verification Status
+If the number was verified before, the code is already on its way and there is no link:
+
+```json
+{
+  "token": "a1b2c3d4e5f6...",
+  "sentDirectly": true,
+  "message": "OTP sent directly to the user via Telegram."
+}
+```
+
+A new code for the same number can be sent once a minute (`429` before that).
+
+### 2. Check the Code
+
+**POST** `/api/requests/:token/verify`
+
+```json
+{ "code": "12345" }
+```
+
+| Status | Meaning |
+|---|---|
+| `200` | `{ "verified": true }` |
+| `400` | Wrong code, or not 5 digits |
+| `404` | No such request |
+| `409` | No code is waiting: not sent yet, or already used |
+| `410` | The code is older than 5 minutes |
+| `429` | 5 wrong attempts |
+
+### 3. Check Verification Status
 
 **GET** `/api/requests/:token`
 
@@ -127,4 +162,13 @@ npm start
   "telegramUserId": 987654321,
   "createdAt": 1716300000000
 }
+```
+
+## Tests
+
+The tests need an empty PostgreSQL database in `DATABASE_URL`:
+
+```bash
+npx prisma migrate deploy
+npm test
 ```

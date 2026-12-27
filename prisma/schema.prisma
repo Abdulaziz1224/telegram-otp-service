@@ -12,6 +12,8 @@ model OTPRequest {
   requestedPhoneNumber String
   verified             Boolean  @default(false)
   otpCode              String?
+  codeSentAt           DateTime?
+  attempts             Int      @default(0)
   telegramUserId       BigInt?
   createdAt            DateTime @default(now())
 }
