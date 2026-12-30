@@ -1,4 +1,5 @@
 import { Telegraf } from "telegraf";
+import { newCode } from "./otp";
 import { prisma } from "./store";
 
 export let bot: Telegraf | null = null;
@@ -69,7 +70,8 @@ export const initBot = () => {
     const contact = ctx.message.contact;
     const userId = ctx.from.id;
 
-    if (contact.user_id && contact.user_id !== userId) {
+    // A contact without user_id is somebody from the phone book, not the sender.
+    if (contact.user_id !== userId) {
       return ctx.reply(
         "Iltimos, faqat o'z kontaktingizni quyidagi tugma orqali ulashing.",
         {
@@ -109,13 +111,14 @@ export const initBot = () => {
       const requestedPhone = sanitizePhone(request.requestedPhoneNumber);
 
       if (userPhone === requestedPhone) {
-        const otpCode = Math.floor(10000 + Math.random() * 90000).toString();
+        const otpCode = newCode();
 
         await prisma.oTPRequest.update({
           where: { token },
           data: {
-            verified: true,
             otpCode,
+            codeSentAt: new Date(),
+            attempts: 0,
             telegramUserId: BigInt(userId),
           },
         });
@@ -133,7 +136,7 @@ export const initBot = () => {
         await prisma.userToken.delete({ where: { userId: BigInt(userId) } });
 
         return ctx.reply(
-          `✅ Telefon raqamingiz muvaffaqiyatli tasdiqlandi!\n\nSizning bir martalik kodingiz: *${otpCode}*\n\nBu kodni xizmatga kiriting.`,
+          `✅ Telefon raqamingiz mos keldi!\n\nSizning bir martalik kodingiz: *${otpCode}*\n\nBu kodni xizmatga kiriting.`,
           {
             parse_mode: "Markdown",
             reply_markup: { remove_keyboard: true },

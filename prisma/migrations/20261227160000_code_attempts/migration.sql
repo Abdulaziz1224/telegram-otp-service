@@ -1,0 +1,3 @@
+-- AlterTable
+ALTER TABLE "OTPRequest" ADD COLUMN "codeSentAt" TIMESTAMP(3),
+ADD COLUMN "attempts" INTEGER NOT NULL DEFAULT 0;

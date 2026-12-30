@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import crypto from "crypto";
+import { checkCode, CodeCheck, issueCode } from "./otp";
 import { prisma } from "./store";
 
 const app = express();
@@ -26,9 +27,9 @@ app.get("/api/health", (req, res) => {
 });
 
 app.post("/api/requests", async (req, res) => {
-  const { phoneNumber } = req.body;
+  const phoneNumber = req.body?.phoneNumber;
 
-  if (!phoneNumber) {
+  if (typeof phoneNumber !== "string" || !phoneNumber) {
     return res.status(400).json({
       error:
         "phoneNumber is required. Include country code without letters/symbols.",
@@ -45,17 +46,16 @@ app.post("/api/requests", async (req, res) => {
 
     if (knownUser && botSendMessageFn) {
       // Generate OTP immediately and send directly via Telegram
-      const otpCode = Math.floor(10000 + Math.random() * 90000).toString();
-
-      await prisma.oTPRequest.create({
-        data: {
-          token,
-          requestedPhoneNumber: phoneNumber,
-          verified: true,
-          otpCode,
-          telegramUserId: knownUser.telegramUserId,
-        },
-      });
+      const otpCode = await issueCode(
+        token,
+        phoneNumber,
+        knownUser.telegramUserId,
+      );
+      if (!otpCode) {
+        return res.status(429).json({
+          error: "Too many codes for this number. Try again later.",
+        });
+      }
 
       await botSendMessageFn(
         Number(knownUser.telegramUserId),
@@ -106,14 +106,46 @@ app.get("/api/requests/:token", async (req, res) => {
       token: request.token,
       requestedPhoneNumber: request.requestedPhoneNumber,
       verified: request.verified,
-      otpCode: request.otpCode,
-      telegramUserId: request.telegramUserId
-        ? request.telegramUserId.toString()
-        : null,
+      telegramUserId:
+        request.verified && request.telegramUserId
+          ? request.telegramUserId.toString()
+          : null,
       createdAt: request.createdAt,
     });
   } catch (error) {
     console.error("Failed to get OTP request:", error);
+    return res.status(500).json({ error: "Database error" });
+  }
+});
+
+const CHECK_ERRORS: Record<
+  Exclude<CodeCheck, "verified">,
+  { status: number; error: string }
+> = {
+  not_found: { status: 404, error: "Request not found" },
+  no_code: { status: 409, error: "No code is waiting for this request." },
+  expired: { status: 410, error: "The code has expired. Create a new request." },
+  too_many_attempts: {
+    status: 429,
+    error: "Too many wrong codes. Create a new request.",
+  },
+  wrong_code: { status: 400, error: "Wrong code." },
+};
+
+app.post("/api/requests/:token/verify", async (req, res) => {
+  const code = req.body?.code;
+  if (typeof code !== "string" || !/^\d{5}$/.test(code)) {
+    return res.status(400).json({ error: "code must be a string of 5 digits." });
+  }
+
+  try {
+    const result = await checkCode(req.params.token, code);
+    if (result === "verified") return res.json({ verified: true });
+
+    const { status, error } = CHECK_ERRORS[result];
+    return res.status(status).json({ error });
+  } catch (error) {
+    console.error("Failed to check the code:", error);
     return res.status(500).json({ error: "Database error" });
   }
 });
