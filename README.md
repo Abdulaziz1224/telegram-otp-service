@@ -70,6 +70,14 @@ The API never returns the code. A code works once, for 5 minutes, with at most 5
    npx prisma migrate deploy
    ```
 
+   Upgrading a database that was created with `npx prisma db push`? `migrate deploy` stops there with `P3005`.
+   Mark the two old migrations as done first, then run it again:
+   ```bash
+   npx prisma migrate resolve --applied 20260226100422_first
+   npx prisma migrate resolve --applied 20260226103542_add_verified_user
+   npx prisma migrate deploy
+   ```
+
 ## Running the Service
 
 For development (auto-restarts on changes):
